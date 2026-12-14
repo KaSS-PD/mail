@@ -112,7 +112,7 @@ class KMM_MCP {
 						'protocolVersion' => in_array( $requested, self::PROTOCOL_VERSIONS, true ) ? $requested : self::PROTOCOL_VERSIONS[0],
 						'capabilities'    => array( 'tools' => new stdClass() ),
 						'serverInfo'      => array( 'name' => 'kass-mail', 'version' => KMM_VERSION ),
-						'instructions'    => 'Prístup k Gmail účtom KaSS (kasspd.sk) používateľa. Najprv môžeš zavolať list_accounts. Na hľadanie používaj Gmail syntax (from:, to:, subject:, newer_than:7d, is:unread). Koncepty sa nikdy neodosielajú.',
+						'instructions'    => 'Prístup k Gmail účtom a kalendárom KaSS (kasspd.sk) používateľa. Najprv môžeš zavolať list_accounts. Na hľadanie používaj Gmail syntax (from:, to:, subject:, newer_than:7d, is:unread). Koncepty sa nikdy neodosielajú.',
 					)
 				);
 
@@ -207,6 +207,58 @@ class KMM_MCP {
 				'annotations' => array( 'readOnlyHint' => false, 'destructiveHint' => false ),
 			);
 		}
+		if ( KMM_Settings::calendar_enabled() ) {
+			$cal_prop = array(
+				'type'        => 'string',
+				'description' => 'ID kalendára z list_calendars. Prázdne = hlavný kalendár účtu.',
+			);
+			$tools[]  = array(
+				'name'        => 'list_calendars',
+				'title'       => 'Kalendáre',
+				'description' => 'Vráti kalendáre, ktoré účet vidí (vlastné aj zdieľané), s ich calendar_id.',
+				'inputSchema' => array(
+					'type'       => 'object',
+					'properties' => array( 'account' => $account_prop ),
+				),
+				'annotations' => array( 'readOnlyHint' => true ),
+			);
+			$tools[]  = array(
+				'name'        => 'list_events',
+				'title'       => 'Udalosti v kalendári',
+				'description' => 'Udalosti v kalendári v danom období (predvolene dnes + 14 dní), zoradené podľa začiatku. Časy sú v časovom pásme Európa/Bratislava.',
+				'inputSchema' => array(
+					'type'       => 'object',
+					'properties' => array(
+						'account'     => $account_prop,
+						'calendar_id' => $cal_prop,
+						'from'        => array( 'type' => 'string', 'description' => 'Od – dátum (2026-12-16) alebo dátum a čas (2026-12-16T08:00).' ),
+						'to'          => array( 'type' => 'string', 'description' => 'Do – dátum (vrátane celého dňa) alebo dátum a čas.' ),
+						'query'       => array( 'type' => 'string', 'description' => 'Voliteľné hľadanie v názve, mieste a popise.' ),
+						'max_results' => array( 'type' => 'integer', 'minimum' => 1, 'maximum' => 100 ),
+					),
+				),
+				'annotations' => array( 'readOnlyHint' => true ),
+			);
+			$tools[]  = array(
+				'name'        => 'create_event',
+				'title'       => 'Pridať udalosť',
+				'description' => 'Pridá udalosť do kalendára (bez posielania pozvánok). Celodenná: start (a voliteľne end) ako dátum 2026-12-16. S časom: 2026-12-16T16:00; bez end trvá 1 hodinu.',
+				'inputSchema' => array(
+					'type'       => 'object',
+					'properties' => array(
+						'account'     => $account_prop,
+						'calendar_id' => $cal_prop,
+						'title'       => array( 'type' => 'string', 'description' => 'Názov udalosti.' ),
+						'start'       => array( 'type' => 'string', 'description' => 'Začiatok: 2026-12-16 alebo 2026-12-16T16:00.' ),
+						'end'         => array( 'type' => 'string', 'description' => 'Koniec (voliteľné), rovnaký formát ako start. Pri celodennej posledný deň vrátane.' ),
+						'location'    => array( 'type' => 'string', 'description' => 'Miesto.' ),
+						'description' => array( 'type' => 'string', 'description' => 'Popis.' ),
+					),
+					'required'   => array( 'account', 'title', 'start' ),
+				),
+				'annotations' => array( 'readOnlyHint' => false, 'destructiveHint' => false ),
+			);
+		}
 		return $tools;
 	}
 
@@ -253,6 +305,18 @@ class KMM_MCP {
 
 			case 'create_draft':
 				$res = KMM_Google::create_draft( $user_id, (string) ( $args['account'] ?? '' ), $args );
+				break;
+
+			case 'list_calendars':
+				$res = KMM_Google::list_calendars( $user_id, isset( $args['account'] ) ? (string) $args['account'] : null );
+				break;
+
+			case 'list_events':
+				$res = KMM_Google::list_events( $user_id, isset( $args['account'] ) ? (string) $args['account'] : null, $args );
+				break;
+
+			case 'create_event':
+				$res = KMM_Google::create_event( $user_id, isset( $args['account'] ) ? (string) $args['account'] : null, $args );
 				break;
 
 			default:

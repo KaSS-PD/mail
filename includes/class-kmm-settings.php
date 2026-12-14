@@ -14,6 +14,7 @@ class KMM_Settings {
 			'allowed_domains'      => 'kasspd.sk',
 			'allowed_users'        => '', // loginy oddelené čiarkou; administrátori majú prístup vždy
 			'allow_drafts'         => 1,
+			'allow_calendar'       => 1,
 		);
 		$saved = get_option( self::OPTION, array() );
 		return array_merge( $defaults, is_array( $saved ) ? $saved : array() );
@@ -39,6 +40,10 @@ class KMM_Settings {
 
 	public static function drafts_enabled(): bool {
 		return (bool) self::get( 'allow_drafts' );
+	}
+
+	public static function calendar_enabled(): bool {
+		return (bool) self::get( 'allow_calendar' );
 	}
 
 	/** Smie používateľ používať konektor? */

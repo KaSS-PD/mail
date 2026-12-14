@@ -311,6 +311,9 @@ class KMM_OAuth_Server {
 		if ( KMM_Settings::drafts_enabled() ) {
 			echo '<li>vytvárať koncepty (neodosiela ich – posielaš ty)</li>';
 		}
+		if ( KMM_Settings::calendar_enabled() ) {
+			echo '<li>čítať tvoj kalendár a pridávať doň udalosti</li>';
+		}
 		echo '</ul>';
 		if ( $accounts ) {
 			echo '<p class="muted">Pripojené účty: ' . esc_html( implode( ', ', array_keys( $accounts ) ) ) . '</p>';

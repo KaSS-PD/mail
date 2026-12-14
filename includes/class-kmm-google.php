@@ -12,11 +12,16 @@ class KMM_Google {
 	const AUTH_URL  = 'https://accounts.google.com/o/oauth2/v2/auth';
 	const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 	const API       = 'https://gmail.googleapis.com/gmail/v1/users/me/';
+	const CAL_API   = 'https://www.googleapis.com/calendar/v3/';
 
 	public static function scopes(): array {
 		$scopes = array( 'https://www.googleapis.com/auth/gmail.readonly' );
 		if ( KMM_Settings::drafts_enabled() ) {
 			$scopes[] = 'https://www.googleapis.com/auth/gmail.compose';
+		}
+		if ( KMM_Settings::calendar_enabled() ) {
+			$scopes[] = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly';
+			$scopes[] = 'https://www.googleapis.com/auth/calendar.events';
 		}
 		return $scopes;
 	}
@@ -257,8 +262,8 @@ class KMM_Google {
 		return is_array( $body ) ? $body : array();
 	}
 
-	private static function api( int $uid, string $email, string $method, string $path, array $query = array(), ?array $body = null ): array|WP_Error {
-		$url = self::API . ltrim( $path, '/' );
+	private static function api( int $uid, string $email, string $method, string $path, array $query = array(), ?array $body = null, string $base = self::API ): array|WP_Error {
+		$url = $base . ltrim( $path, '/' );
 		if ( $query ) {
 			// metadataHeaders sa opakuje – http_build_query by ich zlúčil do poľa s [] .
 			$parts = array();
@@ -286,6 +291,10 @@ class KMM_Google {
 			$res = self::decode( wp_remote_request( $url, $args ) );
 			if ( is_wp_error( $res ) && 401 === ( $res->get_error_data()['status'] ?? 0 ) && 0 === $attempt ) {
 				continue;
+			}
+			if ( is_wp_error( $res ) && 403 === ( $res->get_error_data()['status'] ?? 0 )
+				&& preg_match( '/insufficient|scope/i', $res->get_error_message() ) ) {
+				return new WP_Error( 'kmm_scope', 'Účet ' . $email . ' nemá povolený tento prístup (napr. ku kalendáru). Pripoj ho znova na kasspd.sk v menu „Moje maily“.' );
 			}
 			return $res;
 		}
@@ -626,6 +635,196 @@ class KMM_Google {
 			'to'       => $to,
 			'link'     => 'https://mail.google.com/mail/?authuser=' . rawurlencode( $email ) . '#drafts',
 			'note'     => 'Koncept je uložený v Gmaile, neodoslal sa.',
+		);
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Kalendár                                                           */
+	/* ------------------------------------------------------------------ */
+
+	private static function one_account( int $uid, ?string $account ): string|WP_Error {
+		$emails = self::resolve_account( $uid, $account );
+		if ( is_wp_error( $emails ) ) {
+			return $emails;
+		}
+		if ( count( $emails ) !== 1 ) {
+			return new WP_Error( 'kmm_account_required', 'Uveď parameter account.' );
+		}
+		return $emails[0];
+	}
+
+	private static function calendar_off(): ?WP_Error {
+		return KMM_Settings::calendar_enabled() ? null : new WP_Error( 'kmm_cal_off', 'Prístup ku kalendáru je v nastaveniach pluginu vypnutý.' );
+	}
+
+	public static function tz(): DateTimeZone {
+		return function_exists( 'wp_timezone' ) ? wp_timezone() : new DateTimeZone( 'Europe/Bratislava' );
+	}
+
+	/** Prevedie "2026-12-16", "2026-12-16 16:00" alebo ISO s posunom na RFC3339 v časovom pásme webu. */
+	public static function to_rfc3339( string $value, bool $end_of_day = false ): string|WP_Error {
+		$value = trim( $value );
+		try {
+			if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $value ) ) {
+				$dt = new DateTimeImmutable( $value . ( $end_of_day ? ' 23:59:59' : ' 00:00:00' ), self::tz() );
+			} else {
+				$dt = new DateTimeImmutable( str_replace( ' ', 'T', $value ), self::tz() );
+			}
+		} catch ( Exception $e ) {
+			return new WP_Error( 'kmm_bad_date', 'Neplatný dátum/čas: ' . $value . ' (použi napr. 2026-12-16 alebo 2026-12-16T16:00).' );
+		}
+		return $dt->format( DATE_RFC3339 );
+	}
+
+	public static function list_calendars( int $uid, ?string $account ): array|WP_Error {
+		if ( $off = self::calendar_off() ) {
+			return $off;
+		}
+		$email = self::one_account( $uid, $account );
+		if ( is_wp_error( $email ) ) {
+			return $email;
+		}
+		$res = self::api( $uid, $email, 'GET', 'users/me/calendarList', array( 'maxResults' => 100 ), null, self::CAL_API );
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		$out = array();
+		foreach ( (array) ( $res['items'] ?? array() ) as $c ) {
+			$out[] = array(
+				'calendar_id' => (string) ( $c['id'] ?? '' ),
+				'name'        => (string) ( $c['summaryOverride'] ?? $c['summary'] ?? '' ),
+				'primary'     => ! empty( $c['primary'] ),
+				'access'      => (string) ( $c['accessRole'] ?? '' ),
+			);
+		}
+		return array( 'account' => $email, 'calendars' => $out );
+	}
+
+	private static function event_row( array $e ): array {
+		$all_day = isset( $e['start']['date'] );
+		$end     = (string) ( $e['end']['date'] ?? $e['end']['dateTime'] ?? '' );
+		if ( $all_day && $end ) {
+			// Google má koniec celodennej udalosti exkluzívne – ukážeme posledný deň.
+			$end = gmdate( 'Y-m-d', strtotime( $end . ' -1 day' ) );
+		}
+		return array(
+			'event_id'    => (string) ( $e['id'] ?? '' ),
+			'title'       => (string) ( $e['summary'] ?? '(bez názvu)' ),
+			'start'       => (string) ( $e['start']['date'] ?? $e['start']['dateTime'] ?? '' ),
+			'end'         => $end,
+			'all_day'     => $all_day,
+			'location'    => (string) ( $e['location'] ?? '' ),
+			'description' => mb_substr( wp_strip_all_tags( (string) ( $e['description'] ?? '' ) ), 0, 1500 ),
+			'status'      => (string) ( $e['status'] ?? '' ),
+			'link'        => (string) ( $e['htmlLink'] ?? '' ),
+		);
+	}
+
+	public static function list_events( int $uid, ?string $account, array $args ): array|WP_Error {
+		if ( $off = self::calendar_off() ) {
+			return $off;
+		}
+		$email = self::one_account( $uid, $account );
+		if ( is_wp_error( $email ) ) {
+			return $email;
+		}
+		$cal  = trim( (string) ( $args['calendar_id'] ?? '' ) ) ?: 'primary';
+		$from = trim( (string) ( $args['from'] ?? '' ) );
+		$to   = trim( (string) ( $args['to'] ?? '' ) );
+		$min  = '' !== $from ? self::to_rfc3339( $from ) : ( new DateTimeImmutable( 'today', self::tz() ) )->format( DATE_RFC3339 );
+		$max  = '' !== $to ? self::to_rfc3339( $to, true ) : ( new DateTimeImmutable( 'today +14 days', self::tz() ) )->format( DATE_RFC3339 );
+		if ( is_wp_error( $min ) ) {
+			return $min;
+		}
+		if ( is_wp_error( $max ) ) {
+			return $max;
+		}
+		$query = array(
+			'timeMin'      => $min,
+			'timeMax'      => $max,
+			'singleEvents' => 'true',
+			'orderBy'      => 'startTime',
+			'maxResults'   => max( 1, min( 100, (int) ( $args['max_results'] ?? 50 ) ) ),
+			'timeZone'     => self::tz()->getName(),
+		);
+		if ( ! empty( $args['query'] ) ) {
+			$query['q'] = (string) $args['query'];
+		}
+		$res = self::api( $uid, $email, 'GET', 'calendars/' . rawurlencode( $cal ) . '/events', $query, null, self::CAL_API );
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		$events = array_map( array( __CLASS__, 'event_row' ), (array) ( $res['items'] ?? array() ) );
+		return array(
+			'account'     => $email,
+			'calendar_id' => $cal,
+			'from'        => $min,
+			'to'          => $max,
+			'events'      => $events,
+		);
+	}
+
+	public static function create_event( int $uid, ?string $account, array $args ): array|WP_Error {
+		if ( $off = self::calendar_off() ) {
+			return $off;
+		}
+		$email = self::one_account( $uid, $account );
+		if ( is_wp_error( $email ) ) {
+			return $email;
+		}
+		$title = trim( (string) ( $args['title'] ?? '' ) );
+		$start = trim( (string) ( $args['start'] ?? '' ) );
+		$end   = trim( (string) ( $args['end'] ?? '' ) );
+		if ( '' === $title || '' === $start ) {
+			return new WP_Error( 'kmm_event_fields', 'Chýba názov (title) alebo začiatok (start).' );
+		}
+		$cal  = trim( (string) ( $args['calendar_id'] ?? '' ) ) ?: 'primary';
+		$tz   = self::tz();
+		$body = array( 'summary' => $title );
+
+		if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $start ) ) {
+			// Celodenná udalosť – koniec je u Googlu deň PO poslednom dni.
+			$last = preg_match( '/^\d{4}-\d{2}-\d{2}$/', $end ) ? $end : $start;
+			if ( $last < $start ) {
+				return new WP_Error( 'kmm_event_order', 'Koniec je skôr ako začiatok.' );
+			}
+			$body['start'] = array( 'date' => $start );
+			$body['end']   = array( 'date' => ( new DateTimeImmutable( $last, $tz ) )->modify( '+1 day' )->format( 'Y-m-d' ) );
+		} else {
+			$s = self::to_rfc3339( $start );
+			if ( is_wp_error( $s ) ) {
+				return $s;
+			}
+			if ( '' === $end ) {
+				$e = ( new DateTimeImmutable( $s ) )->modify( '+1 hour' )->format( DATE_RFC3339 );
+			} else {
+				$e = self::to_rfc3339( $end );
+				if ( is_wp_error( $e ) ) {
+					return $e;
+				}
+			}
+			if ( strtotime( $e ) <= strtotime( $s ) ) {
+				return new WP_Error( 'kmm_event_order', 'Koniec musí byť neskôr ako začiatok.' );
+			}
+			$body['start'] = array( 'dateTime' => $s, 'timeZone' => $tz->getName() );
+			$body['end']   = array( 'dateTime' => $e, 'timeZone' => $tz->getName() );
+		}
+		if ( ! empty( $args['location'] ) ) {
+			$body['location'] = (string) $args['location'];
+		}
+		if ( ! empty( $args['description'] ) ) {
+			$body['description'] = (string) $args['description'];
+		}
+
+		$res = self::api( $uid, $email, 'POST', 'calendars/' . rawurlencode( $cal ) . '/events', array( 'sendUpdates' => 'none' ), $body, self::CAL_API );
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		return array(
+			'account'     => $email,
+			'calendar_id' => $cal,
+			'event'       => self::event_row( $res ),
+			'note'        => 'Udalosť je vytvorená, nikomu sa neposlala pozvánka.',
 		);
 	}
 }

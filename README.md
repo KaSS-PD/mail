@@ -2,7 +2,7 @@
 
 WordPress plugin, ktorý z kasspd.sk urobí **vlastný konektor (MCP server) pre Claude**.
 Claude cez neho vidí tvoje Gmail účty v doméne kasspd.sk (napr. podujatia@, propagacia@):
-vie hľadať, čítať vlákna a pripravovať koncepty. **Nič neodosiela.**
+vie hľadať, čítať vlákna, pripravovať koncepty a pracovať s kalendárom (čítať udalosti, pridávať nové). **Nič neodosiela a neposiela pozvánky.**
 
 Tvoj bežný Gmail konektor v Claude zostáva pripojený na tomas@arspreuge.sk – oba fungujú naraz.
 
@@ -13,11 +13,11 @@ Tvoj bežný Gmail konektor v Claude zostáva pripojený na tomas@arspreuge.sk �
 Prihlás sa ako admin Google Workspace KaSS na <https://console.cloud.google.com>.
 
 1. **Nový projekt** – napr. `kass-mail-claude`.
-2. **APIs & Services → Library** → vyhľadaj **Gmail API** → *Enable*.
+2. **APIs & Services → Library** → zapni **Gmail API** a **Google Calendar API** (*Enable*).
 3. **Google Auth Platform → Branding / OAuth consent screen**
    - App name: `KaSS Mail pre Claude`, support e-mail: tvoj kasspd.sk
    - **Audience: Internal** ← dôležité: žiadne overovanie u Googlu, žiadne vypršanie po 7 dňoch, prihlásiť sa dajú len kasspd.sk účty.
-4. **Data access → Add scopes**: `.../auth/gmail.readonly` a `.../auth/gmail.compose`.
+4. **Data access → Add scopes**: `gmail.readonly`, `gmail.compose`, `calendar.calendarlist.readonly`, `calendar.events`.
 5. **Clients → Create client** → typ **Web application**
    - **Authorized redirect URI**: `https://kasspd.sk/kmm-oauth/google-callback`
      (presnú adresu ukazuje plugin v nastaveniach)
@@ -75,3 +75,8 @@ Požiadavky: PHP 8.1+, zapnuté „pekné“ trvalé odkazy (permalinks), HTTPS.
 | `search_mail` | hľadanie (Gmail syntax), voliteľne v jednom účte |
 | `read_thread` | celé vlákno – text správ, zoznam príloh |
 | `create_draft` | koncept novej správy alebo odpovede vo vlákne (neodosiela) |
+| `list_calendars` | kalendáre účtu (vlastné aj zdieľané) |
+| `list_events` | udalosti v období (predvolene dnes + 14 dní) |
+| `create_event` | nová udalosť (celodenná alebo s časom), bez pozvánok |
+
+Po aktualizácii na verziu 1.1.0 (kalendár) treba účet v **Moje maily** pripojiť znova – Google musí povoliť nový prístup.

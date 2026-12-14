@@ -133,6 +133,10 @@ class KMM_Admin {
 							<th>Koncepty</th>
 							<td><label><input type="checkbox" name="allow_drafts" value="1" <?php checked( (bool) $s['allow_drafts'] ); ?>> Povoliť Claude vytvárať koncepty</label><p class="description">Po zmene treba účty pripojiť znova (mení sa rozsah oprávnení u Googlu).</p></td>
 						</tr>
+						<tr>
+							<th>Kalendár</th>
+							<td><label><input type="checkbox" name="allow_calendar" value="1" <?php checked( (bool) $s['allow_calendar'] ); ?>> Povoliť Claude čítať kalendár a pridávať udalosti</label><p class="description">Vyžaduje zapnuté Google Calendar API v projekte. Po zapnutí treba účty pripojiť znova.</p></td>
+						</tr>
 					</table>
 					<?php submit_button( 'Uložiť nastavenia' ); ?>
 				</form>
@@ -167,6 +171,7 @@ class KMM_Admin {
 		$s['allowed_domains'] = sanitize_text_field( wp_unslash( $_POST['allowed_domains'] ?? '' ) );
 		$s['allowed_users']   = sanitize_text_field( wp_unslash( $_POST['allowed_users'] ?? '' ) );
 		$s['allow_drafts']    = empty( $_POST['allow_drafts'] ) ? 0 : 1;
+		$s['allow_calendar']  = empty( $_POST['allow_calendar'] ) ? 0 : 1;
 		update_option( KMM_Settings::OPTION, $s, false );
 		wp_safe_redirect( add_query_arg( 'kmm_msg', 'saved', admin_url( 'admin.php?page=kmm-mail' ) ) );
 		exit;
