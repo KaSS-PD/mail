@@ -21,7 +21,7 @@ class KMM_OAuth_Server {
 	const SCOPE       = 'mail';
 
 	public static function init(): void {
-		add_action( 'init', array( __CLASS__, 'route' ), 1 );
+		add_action( 'init', array( __CLASS__, 'route' ), 0 ); // pred inými OAuth pluginmi (KaSS – pracovný priestor má 1)
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -41,12 +41,17 @@ class KMM_OAuth_Server {
 	public static function route(): void {
 		$path = rtrim( self::request_path(), '/' );
 
-		if ( strpos( $path, '/.well-known/oauth-protected-resource' ) === 0 ) {
+		// Iba vlastné adresy – koreňové /.well-known/… môžu patriť inému pluginu (napr. KaSS – pracovný priestor).
+		if ( preg_match( '#^(/kmm-oauth/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/wp-json/kass-mail/v1/mcp)$#', $path ) ) {
+			self::no_cache();
 			self::protected_resource_metadata();
 		}
-		if ( strpos( $path, '/.well-known/oauth-authorization-server' ) === 0
-			|| strpos( $path, '/.well-known/openid-configuration' ) === 0 ) {
+		if ( preg_match( '#^(/kmm-oauth/\.well-known/(oauth-authorization-server|openid-configuration)|/\.well-known/(oauth-authorization-server|openid-configuration)/kmm-oauth)$#', $path ) ) {
+			self::no_cache();
 			self::authorization_server_metadata();
+		}
+		if ( strpos( $path, '/kmm-oauth/' ) === 0 ) {
+			self::no_cache();
 		}
 
 		switch ( $path ) {
@@ -68,6 +73,12 @@ class KMM_OAuth_Server {
 	/* ------------------------------------------------------------------ */
 	/* Pomocné                                                            */
 	/* ------------------------------------------------------------------ */
+
+	private static function no_cache(): void {
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+	}
 
 	public static function json( $data, int $status = 200, array $headers = array() ): void {
 		status_header( $status );
@@ -252,7 +263,7 @@ class KMM_OAuth_Server {
 				),
 				self::CODE_TTL
 			);
-			self::redirect_to_client( $p['redirect_uri'], array( 'code' => $code, 'state' => $p['state'] ) );
+			self::redirect_to_client( $p['redirect_uri'], array( 'code' => $code, 'state' => $p['state'], 'iss' => KMM_Settings::issuer() ) );
 		}
 
 		self::consent_page( $p, $user, (string) ( $client['data']['client_name'] ?? 'Claude' ) );
@@ -441,7 +452,7 @@ class KMM_OAuth_Server {
 	}
 
 	public static function www_authenticate_header(): string {
-		$meta = home_url( '/.well-known/oauth-protected-resource' );
+		$meta = home_url( '/kmm-oauth/.well-known/oauth-protected-resource' );
 		return 'WWW-Authenticate: Bearer resource_metadata="' . $meta . '", scope="' . self::SCOPE . '"';
 	}
 }

@@ -59,7 +59,8 @@ class KMM_Settings {
 	}
 
 	public static function issuer(): string {
-		return untrailingslashit( home_url() );
+		// Vydavateľ s cestou, aby sa opis servera nebil s iným pluginom na koreňovom /.well-known/.
+		return untrailingslashit( home_url( '/kmm-oauth' ) );
 	}
 
 	public static function google_redirect_uri(): string {
