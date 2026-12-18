@@ -1,4 +1,4 @@
-# KaSS Mail pre Claude
+# KaSS Mail
 
 WordPress plugin, ktorý z kasspd.sk urobí **vlastný konektor (MCP server) pre Claude**.
 Claude cez neho vidí tvoje Gmail účty v doméne kasspd.sk (napr. podujatia@, propagacia@):
